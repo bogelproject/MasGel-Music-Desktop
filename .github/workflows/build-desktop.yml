@@ -8,6 +8,9 @@ on:
         options: [windows, linux, macos, all]
         default: windows
         required: true
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-desktop.yml', 'masgel/scripts/fetch-dependencies.py', 'masgel/tests/test_fetch_dependencies.py']
   pull_request:
     paths: ['desktopApp/**', 'shared/**', 'gradle/**', 'gradle.properties', '.github/workflows/build-desktop.yml']
 permissions:
@@ -17,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    if: github.event_name == 'pull_request' || inputs.target == 'windows' || inputs.target == 'all'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.target == 'windows' || inputs.target == 'all'
     runs-on: windows-2025
     timeout-minutes: 150
     steps:
@@ -36,7 +39,9 @@ jobs:
           packages: ''
       - name: Restore pinned source dependencies
         shell: bash
-        run: python masgel/scripts/fetch-dependencies.py
+        run: |
+          python masgel/tests/test_fetch_dependencies.py
+          python masgel/scripts/fetch-dependencies.py
       - uses: ./.github/actions/desktop-ffmpeg
         with:
           platform: windows-x86_64
