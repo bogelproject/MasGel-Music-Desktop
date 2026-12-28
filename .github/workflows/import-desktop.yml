@@ -1,0 +1,57 @@
+name: Import MasGel Desktop source
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bootstrap/**', '.github/workflows/import-desktop.yml']
+permissions:
+  contents: write
+concurrency:
+  group: masgel-desktop-import
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.repository == 'bogelproject/MasGel-Music-Desktop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Import pinned source and apply verified desktop changes
+        shell: bash
+        env:
+          SOURCE_COMMIT: c60054e2ef9372b67e221849f044739de7a2eb9bbcb395ed8836ce7b339ae5c1
+          PATCH_SHA256: 5441d9f99b3f375a3bbae58f0982967773d8b184a7bc6f769cb05f2e54a23bcb
+        run: |
+          set -euo pipefail
+          if [[ -f desktopApp/build.gradle.kts ]]; then echo 'Already imported. No changes made.'; exit 0; fi
+          test -d bootstrap
+          target="$PWD"
+          src="$RUNNER_TEMP/masgel-desktop-source"
+          # Public, exact source snapshot; do not use or modify the Android repository credentials.
+          git clone --depth 1 --no-checkout https://github.com/bogelproject/MasGelz-Music.git "$src"
+          git -C "$src" fetch --depth 1 origin "$SOURCE_COMMIT"
+          git -C "$src" checkout --detach "$SOURCE_COMMIT"
+          [[ "$(git -C "$src" rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
+          cat bootstrap/patch.part-* | base64 --decode > "$RUNNER_TEMP/desktop.patch.gz"
+          echo "$PATCH_SHA256  $RUNNER_TEMP/desktop.patch.gz" | sha256sum -c -
+          gzip -dc "$RUNNER_TEMP/desktop.patch.gz" > "$RUNNER_TEMP/desktop.patch"
+          git -C "$src" apply --check "$RUNNER_TEMP/desktop.patch"
+          git -C "$src" apply "$RUNNER_TEMP/desktop.patch"
+          node "$src/masgel/tests/deep-links.test.mjs"
+          git -C "$src" add -A
+          git -C "$src" -c user.name='MasGel source import' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Prepare desktop source'
+          # Keep the target's explicitly installed workflow files, so the import token only changes project content.
+          git -C "$src" archive --format=tar HEAD | tar -x --exclude='.github/workflows' -C "$target"
+          test -f desktopApp/build.gradle.kts
+          test -f shared/src/commonMain/composeResources/drawable/desktop_donation_qris.png
+          test -f pages/open/open.mjs
+          node masgel/tests/deep-links.test.mjs
+          git rm -r bootstrap
+          git add -f --all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import MasGel Music Desktop v1.0.0 candidate'
+          git push origin HEAD:main

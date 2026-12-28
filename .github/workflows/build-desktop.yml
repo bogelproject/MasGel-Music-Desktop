@@ -1,0 +1,136 @@
+name: Build MasGel Music Desktop
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target platform
+        type: choice
+        options: [windows, linux, macos, all]
+        default: windows
+        required: true
+  pull_request:
+    paths: ['desktopApp/**', 'shared/**', 'gradle/**', 'gradle.properties', '.github/workflows/build-desktop.yml']
+permissions:
+  contents: read
+concurrency:
+  group: masgel-desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    if: github.event_name == 'pull_request' || inputs.target == 'windows' || inputs.target == 'all'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: masgel-desktop-windows
+          persist-configuration-cache: 'false'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          accept-android-sdk-licenses: true
+          packages: ''
+      - name: Restore pinned source dependencies
+        shell: bash
+        run: python masgel/scripts/fetch-dependencies.py
+      - uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: windows-x86_64
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Windows login helper
+        shell: pwsh
+        run: |
+          dotnet publish metro-wv2-helper/metro-wv2-helper.csproj -c Release -r win-x64 -o "$env:RUNNER_TEMP/masgel-helper" --self-contained true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $destination = 'desktopApp/src/desktopMain/resources/windows'
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/masgel-helper/metro-wv2-helper.exe" "$destination/"
+      - name: Check deep links and compile tests
+        shell: bash
+        run: |
+          node masgel/tests/deep-links.test.mjs
+          ./gradlew :desktopApp:jvmTest :shared:desktopTest --no-daemon --no-configuration-cache
+      - name: Package Windows portable
+        run: .\gradlew.bat :desktopApp:assembleWindowsRelease --no-daemon --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasGel-Music-Desktop-Windows-portable
+          path: desktopApp/build/**/*.zip
+          if-no-files-found: error
+      - name: Package Windows MSI and EXE
+        shell: pwsh
+        run: |
+          choco install wixtoolset -y --no-progress
+          $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset*' | Sort-Object Name -Descending | Select-Object -First 1
+          if ($wix) { $env:Path = "$($wix.FullName)\bin;$env:Path" }
+          .\gradlew.bat :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe --no-daemon --no-configuration-cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasGel-Music-Desktop-Windows-installers-unsigned
+          path: |
+            desktopApp/build/compose/binaries/main-release/msi/*.msi
+            desktopApp/build/compose/binaries/main-release/exe/*.exe
+          if-no-files-found: error
+  linux:
+    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'linux' || inputs.target == 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: masgel-desktop-linux
+          persist-configuration-cache: 'false'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          accept-android-sdk-licenses: true
+          packages: ''
+      - run: python3 masgel/scripts/fetch-dependencies.py
+      - uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: linux-x86_64
+      - run: sudo apt-get update && sudo apt-get install -y fakeroot rpm libgtk-3-0 libwebkit2gtk-4.1-0 libsecret-1-0
+      - run: |
+          node masgel/tests/deep-links.test.mjs
+          ./gradlew :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm :desktopApp:createAppImageLocal --no-daemon --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasGel-Music-Desktop-Linux
+          path: |
+            desktopApp/build/compose/binaries/main-release/deb/*.deb
+            desktopApp/build/compose/binaries/main-release/rpm/*.rpm
+            dist/*.AppImage
+          if-no-files-found: error
+  macos:
+    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'macos' || inputs.target == 'all')
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: masgel-desktop-macos-arm64
+          persist-configuration-cache: 'false'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          accept-android-sdk-licenses: true
+          packages: ''
+      - run: python3 masgel/scripts/fetch-dependencies.py
+      - uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: macosx-arm64
+      - run: ./gradlew :desktopApp:packageReleaseDmg --no-daemon --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasGel-Music-Desktop-macOS-arm64-unsigned
+          path: desktopApp/build/compose/binaries/main-release/dmg/*.dmg
+          if-no-files-found: error
