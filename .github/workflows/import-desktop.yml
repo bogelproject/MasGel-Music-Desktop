@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           ref: main
           persist-credentials: true
@@ -23,7 +25,7 @@ jobs:
         shell: bash
         env:
           SOURCE_COMMIT: c60054e2ef9372b67e221849f044739de7a2eb9bbcb395ed8836ce7b339ae5c1
-          PATCH_SHA256: 5441d9f99b3f375a3bbae58f0982967773d8b184a7bc6f769cb05f2e54a23bcb
+          PATCH_SHA256: 632f0fa8bb6eb7d8e7b38874dd9677bc44e325b29ef76a93667b0db827de0640
         run: |
           set -euo pipefail
           if [[ -f desktopApp/build.gradle.kts ]]; then echo 'Already imported. No changes made.'; exit 0; fi

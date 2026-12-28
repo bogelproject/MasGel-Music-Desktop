@@ -1,9 +1,10 @@
 name: Deploy share link page
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ['Import MasGel Desktop source']
+    types: [completed]
     branches: [main]
-    paths: ['pages/**', '.github/workflows/share-pages.yml']
 permissions:
   contents: read
   pages: write
@@ -13,12 +14,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v5
