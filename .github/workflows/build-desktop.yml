@@ -61,12 +61,21 @@ jobs:
         run: |
           node masgel/tests/deep-links.test.mjs
           ./gradlew :desktopApp:jvmTest :shared:desktopTest --no-daemon --no-configuration-cache
+      - name: Upload Windows test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MasGel-Music-Desktop-Windows-test-reports
+          path: |
+            desktopApp/build/test-results/jvmTest/*.xml
+            shared/build/test-results/desktopTest/*.xml
+          if-no-files-found: ignore
       - name: Package Windows portable
         run: .\gradlew.bat :desktopApp:assembleWindowsRelease --no-daemon --no-configuration-cache
       - uses: actions/upload-artifact@v4
         with:
           name: MasGel-Music-Desktop-Windows-portable
-          path: desktopApp/build/**/*.zip
+          path: dist/MasGelMusic-Desktop-Windows.zip
           if-no-files-found: error
       - name: Package Windows MSI and EXE
         shell: pwsh

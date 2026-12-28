@@ -26,17 +26,27 @@ class CredentialPersistenceTest {
     fun startupDeadlineKeepsTimedOutLinuxCredentialsPendingForRecovery() {
         val directory = Files.createTempDirectory("metrolist-startup-deadline").toFile()
         try {
+            // Exercise the real timeout and process IO on every desktop OS, without
+            // requiring Linux secret-tool or a POSIX shell on Windows runners.
+            val fixtureCommand =
+                if (OsUtil.isWindows) {
+                    listOf("cmd.exe", "/d", "/c", "echo", "innerTubeCookie=recovered")
+                } else {
+                    listOf("/bin/sh", "-c", "printf 'innerTubeCookie=recovered\\n'")
+                }
             val store =
                 withStartupCredentialDeadline(timeoutMs = 0L) {
                     LinuxSecretServiceStore(
                         File(directory, "secrets.properties"),
-                        secretToolPath = "/bin/sh",
-                        runCommand = { _, _ -> runCredentialCommand(listOf("/bin/sh", "-c", "printf 'innerTubeCookie=recovered\\n'")) },
+                        secretToolPath = fixtureCommand.first(),
+                        runCommand = { _, _ -> runCredentialCommand(fixtureCommand) },
                     )
                 }
             assertTrue(store.isPending)
+            assertNull(store.get("innerTubeCookie"))
             assertTrue(store.recover())
             assertFalse(store.isPending)
+            assertEquals("recovered", store.get("innerTubeCookie"))
         } finally {
             directory.deleteRecursively()
         }
